@@ -1,0 +1,48 @@
+name: Build Minimal Telegraf
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Telegraf
+        uses: actions/checkout@v4
+        with:
+          repository: influxdata/telegraf
+          path: telegraf
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          check-latest: true
+
+      - name: Build Minimal Telegraf
+        run: |
+          cd telegraf
+          # Define build tags for minimal system metrics and InfluxDB output
+          # custom: triggers selective build
+          # inputs.cpu, etc: specific plugins
+          # outputs.influxdb: specific output plugins
+          BUILD_TAGS="custom,inputs.cpu,inputs.mem,inputs.net,inputs.disk,inputs.diskio,inputs.system,inputs.processes,inputs.swap,outputs.influxdb"
+          go build -ldflags "-X main.version=$(git describe --tags --always --dirty) -X main.commit=$(git rev-parse --short HEAD) -X main.branch=$(git rev-parse --abbrev-ref HEAD)" -tags "$BUILD_TAGS" ./cmd/telegraf
+
+      - name: Smoke Test
+        run: |
+          ./telegraf/telegraf --version
+          # Create a minimal config to verify plugins are present
+          ./telegraf/telegraf --section-filter inputs:outputs config > minimal.conf
+          grep "inputs.cpu" minimal.conf
+          grep "outputs.influxdb" minimal.conf
+
+      - name: Upload Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegraf-minimal
+          path: telegraf/telegraf
